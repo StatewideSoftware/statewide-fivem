@@ -1,6 +1,6 @@
 local KVP = 'statewide:tablet:rect'
 local KVP_SCALE = 'statewide:tablet:scale'
-local isOpen, waiting, shown, escaping = false, false, false, false
+local isOpen, waiting, shown, escaping, approving = false, false, false, false, false
 
 local function savedRect()
   local raw = GetResourceKvpString(KVP)
@@ -17,7 +17,7 @@ local function savedScale()
 end
 
 local function close()
-  isOpen, waiting = false, false
+  isOpen, waiting, approving = false, false, false
   SetNuiFocus(false, false)
   SendNUIMessage({ type = 'close' })
 end
@@ -72,6 +72,14 @@ local function open()
       loading = L('tablet_loading'),
       timeoutTitle = L('tablet_err_frame_timeout'),
       timeoutNext = L('tablet_next_frame_timeout'),
+      genericTitle = L('tablet_err_generic'),
+      genericNext = L('tablet_next_generic'),
+      cancel = L('tablet_cancel'),
+      approvalTag = L('tablet_approval_tag'),
+      approvalTitle = L('tablet_approval_title'),
+      approvalNext = L('tablet_approval_next'),
+      approvalCode = L('tablet_approval_code'),
+      approvalExpires = L('tablet_approval_expires'),
     },
   })
   watchEscape()
@@ -86,8 +94,15 @@ end
 RegisterNetEvent('statewide:client:tablet', function(p)
   if type(p) ~= 'table' then return end
   if p.drop == true then return SendNUIMessage({ type = 'drop' }) end
-  if not isOpen or not waiting then return end
-  waiting = false
+  local approval = Pure.approvalPrompt(p.approval)
+  if approval then
+    if not isOpen or not waiting then return end
+    waiting, approving = false, true
+    return SendNUIMessage({ type = 'approval', code = approval.code, expiresIn = approval.expiresIn })
+  end
+  if not approving and (not isOpen or not waiting) then return end
+  if approving then TriggerServerEvent('statewide:tablet:seen') end
+  waiting, approving = false, false
   local payload = Pure.tabletPayload({ url = p.url, tabletToken = p.token, linkCode = p.link })
   if payload then return SendNUIMessage({ type = 'url', url = payload.url, token = payload.token, link = payload.link }) end
   local code = type(p.error) == 'string' and p.error:match('^[%w_]+$') and p.error or 'error'
@@ -105,6 +120,13 @@ RegisterNUICallback('code', function(_, cb)
   waiting, shown = true, false
   watchEscape()
   TriggerServerEvent('statewide:tablet')
+end)
+
+RegisterNUICallback('cancel', function(_, cb)
+  cb({})
+  local was = approving
+  close()
+  if was then TriggerServerEvent('statewide:tablet:cancel') end
 end)
 
 RegisterNUICallback('close', function(_, cb)

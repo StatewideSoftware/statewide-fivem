@@ -1,4 +1,4 @@
-Lifecycle = { generation = 0, announced = nil, aop = nil }
+Lifecycle = { generation = 0, announced = nil, aop = nil, shutdownSent = false }
 
 function Lifecycle.setAop(v)
   local name = Pure.aopName(v)
@@ -48,21 +48,27 @@ function Lifecycle.reconcile()
     if account then
       everyone[#everyone + 1] = src
       if account.discordId then connected[account.discordId] = src end
+      if account.license then connected[account.license] = src end
       local p = State.get(src)
       if not Pure.sameAccount(p.account, account) then p.membershipId = nil end
+      local membershipId = p.membershipId or State.memberOf(account.license)
+      if membershipId then connected[membershipId] = src end
       p.discordId, p.account = account.discordId, account
     end
   end
   local res = api('GET', '/units', 'units')
   if res.status ~= 200 or not res.data then return end
   State.noteUnits(res.data.units)
-  for _, discordId in ipairs(Pure.staleGameUnits(res.data.units, connected, State.ours())) do
-    local off = api('DELETE', '/units/duty/{discordId}', 'units', { params = { discordId = discordId }, query = { reason = 'game_drop' } })
-    if off.status == 204 or (off.problem and off.problem.code == 'not_found') then State.release(discordId) end
+  for _, gone in ipairs(Pure.staleGameUnits(res.data.units, connected, State.ours())) do
+    local who = { discordId = gone.discordId, license = gone.license }
+    local opts = { params = { discordId = Pure.playerSlot(who) }, query = { reason = 'game_drop' } }
+    if gone.license then opts.as, opts.retry = who, true end
+    local off = api('DELETE', '/units/duty/{discordId}', 'units', opts)
+    if off.status == 204 or (off.problem and off.problem.code == 'not_found') then State.release(who, gone.membershipId) end
   end
   local ranked = Pure.rankOrder(everyone, function(src)
     local p = State.peek(src)
-    return State.joinRank(p and p.discordId)
+    return State.joinRank(p and p.account)
   end)
   for _, src in ipairs(ranked) do
     State.refresh(src, 'low')
@@ -92,11 +98,10 @@ AddEventHandler('playerJoining', function()
   local src = tonumber(source)
   local token = State.join(src)
   local account = Identity.getAccount(src)
-  local discordId = account and account.discordId
   Http.pace(function()
     if State.token(src) == token then State.refresh(src, 'low') end
   end, function()
-    return State.joinRank(discordId)
+    return State.joinRank(account)
   end)
 end)
 
@@ -105,6 +110,7 @@ Lifecycle.SIGN_OFF_GAP_MS = 1000
 
 AddEventHandler('txAdmin:events:serverShuttingDown', function()
   if fromPlayer() then return end
+  Lifecycle.shutdownSent = true
   local units = {}
   for src, p in pairs(State.all()) do
     local account = Pure.accountOfState(p)
@@ -118,6 +124,24 @@ AddEventHandler('txAdmin:events:serverShuttingDown', function()
       end
     end
   end)
+end)
+
+local stopped = false
+
+AddEventHandler('onResourceStop', function(name)
+  if fromPlayer() or name ~= GetCurrentResourceName() then return end
+  pcall(State.clearBags)
+  if Registration then pcall(Registration.clearBags) end
+  if Lifecycle.shutdownSent or stopped then return end
+  stopped = true
+  for _, p in pairs(State.all()) do
+    local account = Pure.accountOfState(p)
+    if p.unit and account then
+      pcall(function()
+        api('POST', '/units/{discordId}/connection', 'units', { params = { discordId = Pure.playerSlot(account) }, body = { connected = false }, as = account, fire = true })
+      end)
+    end
+  end
 end)
 
 Lifecycle.start()

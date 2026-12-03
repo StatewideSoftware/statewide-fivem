@@ -54,6 +54,69 @@ jobs:
             exit 1
           fi
 
+      - name: QBCore and Qbox connector only reads the framework
+        run: |
+          if grep -rn 'QBCore:Server:OnPlayerLoaded' statewide; then
+            echo "never handle QBCore:Server:OnPlayerLoaded: a client can trigger it" >&2
+            exit 1
+          fi
+          if grep -rnE 'RegisterNetEvent|RegisterServerEvent|TriggerEvent|TriggerClientEvent|TriggerLatentClientEvent|TriggerServerEvent|PerformHttpRequest|SaveResourceFile|RegisterCommand|ExecuteCommand|SetConvar' statewide/modules/qb; then
+            echo "statewide/modules/qb: no net, client, HTTP, command or convar call" >&2
+            exit 1
+          fi
+          if grep -rnEi '\b(INSERT|UPDATE|DELETE|REPLACE|DROP|TRUNCATE|ALTER|CREATE|CALL|GRANT|LOAD|SET)\b' statewide/modules/qb; then
+            echo "statewide/modules/qb: no SQL keyword but SELECT reads" >&2
+            exit 1
+          fi
+          if grep -rnE '\b(SetMetadata|SetMetaData|SetJob|SetGang|SetCharInfo|SetPlayerData|SetMoney|AddMoney|RemoveMoney|AddItem|RemoveItem|Login|Logout|Save|DeleteCharacter|CreatePlayerVehicle)\b' statewide/modules/qb; then
+            echo "statewide/modules/qb: no framework write function" >&2
+            exit 1
+          fi
+          if grep -rnEi '\b(money|inventory|position|job)\b' statewide/modules/qb; then
+            echo "statewide/modules/qb: never reads money, inventory, position or job" >&2
+            exit 1
+          fi
+          if grep -rnE 'QBCore:Server:OnPlayerLoaded' statewide/modules/qb; then
+            echo "statewide/modules/qb: never handles the client-triggerable QBCore:Server:OnPlayerLoaded" >&2
+            exit 1
+          fi
+          if grep -rnE '\bexports\(|\bapi\(|\bHttp\.' statewide/modules/qb; then
+            echo "statewide/modules/qb: no export of its own and no direct API call" >&2
+            exit 1
+          fi
+          if grep -rnE '_G|_ENV|\b(load|loadstring|loadfile|dofile|require|rawset|rawget|setfenv|getfenv|setmetatable|getmetatable|MySQL)\b|\bdebug\.|\bos\.execute|\bio\.' statewide/modules/qb; then
+            echo "statewide/modules/qb: no global table, dynamic code, metatable, debug, process, file or raw database access" >&2
+            exit 1
+          fi
+          if grep -rnE '`[^'\''"]*['\''"]\s*\.\.|\.\.\s*['\''"][^'\''"]*`' statewide/modules/qb; then
+            echo "statewide/modules/qb: every SQL text is one literal: no .. beside it" >&2
+            exit 1
+          fi
+          if grep -rnE '\bquery\([^)]*\.\.' statewide/modules/qb; then
+            echo "statewide/modules/qb: no string built into a query argument" >&2
+            exit 1
+          fi
+          if grep -rhoE ':[A-Z][A-Za-z_]*\(' statewide/modules/qb | grep -vxE ':(GetPlayer|GetCoreObject)\('; then
+            echo "statewide/modules/qb: the only framework methods called are GetPlayer and GetCoreObject" >&2
+            exit 1
+          fi
+          if grep -rhoE '\b(Functions|fns)(\.[A-Za-z_]+|\[)' statewide/modules/qb | grep -vxE 'fns\.GetPlayer'; then
+            echo "statewide/modules/qb: the only framework function used is Functions.GetPlayer" >&2
+            exit 1
+          fi
+          if grep -rhoE 'exports[^ (]*' statewide/modules/qb | grep -vxE 'exports(\.oxmysql:query|\[name\]:(GetPlayer|GetCoreObject))'; then
+            echo "statewide/modules/qb: only the oxmysql query and the framework's GetPlayer and GetCoreObject exports" >&2
+            exit 1
+          fi
+          if grep -rhoE '\bquery\([^,)]*' statewide/modules/qb | grep -vxE 'query\((sql|QbPure\.[A-Za-z_]+(\[kind\]|\(#batch)?)'; then
+            echo "statewide/modules/qb: every query takes a QbPure SQL constant" >&2
+            exit 1
+          fi
+          if grep -rhoE '['\''"][^'\''"]*`[^'\''"]*['\''"]' statewide/modules/qb | grep -vxE '['\''"]SELECT [^'\''"]*['\''"]'; then
+            echo "statewide/modules/qb: every SQL text is a SELECT" >&2
+            exit 1
+          fi
+
       - name: Framework exports keep their resource guard
         run: |
           exports=$(grep -c "^exports('" statewide/server/framework.lua)

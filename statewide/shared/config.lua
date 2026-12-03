@@ -97,7 +97,7 @@ Config.labels = { minSeconds = 2, maxLength = 64 }
 Config.postalResource = 'nearest-postal'
 Config.sceneMarkers = { blips = true, everyone = false, allow = {}, cooldown = 5 }
 
-Config.modules = { ers = 'auto', wraith = 'auto', lbphone = 'auto', phoneapp = 'auto', nat = 'auto', c7fw = false }
+Config.modules = { ers = 'auto', wraith = 'auto', lbphone = 'auto', phoneapp = 'auto', nat = 'auto', c7fw = false, qbox = false, qbcore = false }
 Config.ers = {
   calloutPriority = 2,
   closeOnComplete = true,
@@ -177,9 +177,16 @@ Config.c7fw = {
   autoDuty = true,
   dateOrder = 'dmy',
 }
+Config.qb = {
+  resources = { qbox = 'qbx_core', qbcore = 'qb-core' },
+  activeCharacter = true,
+  licenses = { driver = 'Driver License', weapon = 'Weapon License', business = 'Business License' },
+  rescanSeconds = 300,
+  dateOrder = 'dmy',
+}
 Config.sync = {
   enabled = false,
-  framework = 'standalone',
+  framework = 'auto',
   resyncOnStart = true,
   flushSeconds = 2,
   pageSize = 100,

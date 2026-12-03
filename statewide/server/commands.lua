@@ -69,7 +69,7 @@ function Commands.offDuty(src, account, reason)
   local res = api('DELETE', '/units/duty/{discordId}', 'units', { params = { discordId = Pure.playerSlot(account) }, query = { reason = reason }, as = account })
   if res.status == 204 or (res.problem and res.problem.code == 'not_found') then
     if Commands.sameAccount(src, account) then State.setUnit(src, nil) end
-    State.release(account.discordId)
+    State.release(account)
   end
   return res
 end
@@ -78,7 +78,7 @@ function Commands.disconnect(account, priority)
   local res = api('POST', '/units/{discordId}/connection', 'units', { params = { discordId = Pure.playerSlot(account) }, body = { connected = false }, as = account,
       priority = priority })
   if (res.status == 200 and res.data and type(res.data.unit) ~= 'table') or (res.problem and res.problem.code == 'not_found') then
-    State.release(account.discordId)
+    State.release(account)
   end
   return res
 end
@@ -158,7 +158,7 @@ function Commands.signOn(src, account, department, callsign)
   local p = State.get(src)
   p.discordId, p.account, p.membershipId = account.discordId, account, res.data.unit.membershipId
   State.setUnit(src, res.data.unit)
-  State.claim(account.discordId)
+  State.claim(account, res.data.unit.membershipId)
   Notify.player(src, L('duty_on', res.data.unit.callsign, res.data.unit.department.abbreviation), 'success')
   if Ers then Ers.cadDuty(src, res.data.unit) end
   return res
@@ -337,8 +337,15 @@ Handlers.ts = function(src, args, name)
   if not stop then return Commands.usage(src, 'ts', name) end
   local account = Identity.require(src)
   if not account or not Commands.requireUnit(src) or not Commands.cooldown(src, 'ts') then return end
-  local body = Pure.trafficStopBody(nil, stop.plate, State.get(src).labels, State.readCoords(src), stop.occupants)
-  local res = api('POST', '/calls/traffic-stop', 'calls', { body = Pure.withPlayer(account, body), as = account })
+  local labels, coords = State.get(src).labels, State.readCoords(src)
+  local body = Pure.trafficStopBody(nil, stop.plate, labels, coords, stop.occupants)
+  body.postal = Pure.preferPostal(Locations.serverPostal(coords), labels)
+  Pure.withPlayer(account, body)
+  local res = api('POST', '/calls/traffic-stop', 'calls', { body = body, as = account })
+  if res.problem and res.problem.code == 'validation_failed' and body.postal then
+    body.postal = nil
+    res = api('POST', '/calls/traffic-stop', 'calls', { body = body, as = account })
+  end
   if res.status ~= 201 then return Notify.problem(src, res) end
   Notify.player(src, L('ts_started', res.data.number), 'success')
   if res.data.vehicleReturn then Commands.showVehicle(src, res.data.vehicleReturn) end

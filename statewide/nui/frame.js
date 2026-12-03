@@ -1,4 +1,5 @@
 export const LOAD_TIMEOUT_MS = 30000;
+export const CODE_TIMEOUT_MS = 15000;
 export const RESUME_TIMEOUT_MS = 5000;
 export const READY = "statewide:ready";
 export const EXPIRED = "statewide:expired";
@@ -79,6 +80,19 @@ export function isTabletToken(value) {
 export function tokenMessage(token, link) {
   if (!isTabletToken(token)) return null;
   return isTabletToken(link) ? { type: TOKEN, token, link } : { type: TOKEN, token };
+}
+
+const APPROVAL_CODE = /^[0-9A-HJKMNP-TV-Z]{4}$/;
+export const APPROVAL_MAX_S = 300;
+
+export function isApprovalCode(value) {
+  return typeof value === "string" && APPROVAL_CODE.test(value);
+}
+
+export function approvalExpiry(template, seconds, now) {
+  const left = typeof seconds === "number" && Number.isFinite(seconds) ? Math.min(APPROVAL_MAX_S, Math.max(0, seconds)) : APPROVAL_MAX_S;
+  const time = new Date(now + left * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return String(template).replace("%s", time);
 }
 
 export function keepMs(minutes) {

@@ -150,6 +150,63 @@ iframe {
   color: var(--muted-foreground);
 }
 
+.approval {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 440px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--card);
+}
+
+.approval .code {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.approval h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.approval p {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.approval .pin {
+  padding: 10px 0 4px;
+  color: var(--foreground);
+  font: 600 32px/1 ui-monospace, Consolas, "Courier New", monospace;
+  letter-spacing: 0.3em;
+}
+
+.approval .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.approval .row span {
+  color: var(--muted-foreground);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px;
+}
+
+.approval .row button {
+  height: 24px;
+  padding: 0 12px;
+}
+
 .grip {
   position: absolute;
   right: 0;

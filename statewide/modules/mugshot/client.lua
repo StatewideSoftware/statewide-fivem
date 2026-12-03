@@ -25,8 +25,9 @@ end
 local function stage(ped)
   local head = GetPedBoneCoords(ped, HEAD_BONE, 0.0, 0.0, 0.0)
   local forward = GetEntityForwardVector(ped)
-  local cam = CreateCamWithParams('DEFAULT_SCRIPTED_CAMERA', head.x + forward.x * 1.1, head.y + forward.y * 1.1, head.z + 0.02, 0.0, 0.0, 0.0, 32.0, false, 2)
-  PointCamAtCoord(cam, head.x, head.y, head.z - 0.12)
+  local frame = Pure.mugshotFrame(head, forward)
+  local cam = CreateCamWithParams('DEFAULT_SCRIPTED_CAMERA', frame.cam.x, frame.cam.y, frame.cam.z, 0.0, 0.0, 0.0, frame.fov, false, 2)
+  PointCamAtCoord(cam, frame.aim.x, frame.aim.y, frame.aim.z)
   SetCamActive(cam, true)
   RenderScriptCams(true, false, 0, true, true)
   return cam

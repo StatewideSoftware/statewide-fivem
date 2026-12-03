@@ -10,6 +10,8 @@ local RESOURCES = {
   phoneapp = Config.lbPhone and Config.lbPhone.resource or 'lb-phone',
   nat = Config.nat and Config.nat.resource or 'framework',
   c7fw = Config.c7fw and Config.c7fw.resource or 'c7-scripts-framework-v3',
+  qbox = Config.qb and Config.qb.resources and Config.qb.resources.qbox or 'qbx_core',
+  qbcore = Config.qb and Config.qb.resources and Config.qb.resources.qbcore or 'qb-core',
 }
 local SERVER_ID_KEY = 'statewide:server_id'
 local serverId

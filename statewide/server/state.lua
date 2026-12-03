@@ -10,7 +10,11 @@ local function loadOurs()
   local ok, list = pcall(json.decode, GetResourceKvpString(KVP_UNITS) or '[]')
   if ok and type(list) == 'table' then
     for _, d in ipairs(list) do
-      if type(d) == 'string' then ours[d] = true end
+      if type(d) == 'string' then
+        ours[d] = true
+      elseif type(d) == 'table' and type(d.membershipId) == 'string' and type(d.license) == 'string' then
+        ours[d.membershipId] = d.license
+      end
     end
   end
   return ours
@@ -18,8 +22,10 @@ end
 
 local function saveOurs()
   local list = {}
-  for d in pairs(ours) do list[#list + 1] = d end
-  table.sort(list)
+  local keys = {}
+  for d in pairs(ours) do keys[#keys + 1] = d end
+  table.sort(keys)
+  for _, d in ipairs(keys) do list[#list + 1] = ours[d] == true and d or { membershipId = d, license = ours[d] } end
   SetResourceKvp(KVP_UNITS, json.encode(list))
 end
 
@@ -27,19 +33,19 @@ function State.ours()
   return loadOurs()
 end
 
-function State.claim(discordId)
-  if not discordId then return end
-  loadOurs()[discordId] = true
-  saveOurs()
+function State.claim(account, membershipId)
+  if Pure.claimOurs(loadOurs(), account, membershipId) then saveOurs() end
 end
 
-function State.release(discordId)
-  if not discordId or not loadOurs()[discordId] then return end
-  ours[discordId] = nil
-  saveOurs()
+function State.release(account, membershipId)
+  if type(account) ~= 'table' or not (account.discordId or account.license or membershipId) then return end
+  if Pure.releaseOurs(loadOurs(), account, membershipId) then saveOurs() end
 end
 
 local roster = {}
+local KVP_MEMBERS = 'statewide:members'
+local members
+local savingMembers
 local KVP_RESPONDERS = 'statewide:responders'
 local responders
 local savingResponders
@@ -62,21 +68,50 @@ local function saveRespondersSoon()
   end)
 end
 
+local function loadMembers()
+  if members then return members end
+  local ok, map = pcall(function() return json.decode(GetResourceKvpString(KVP_MEMBERS) or '{}') end)
+  members = Pure.pruneMembers(ok and map or nil, os.time(), Pure.MEMBER_MAX_AGE_S, Pure.MEMBER_CAP)
+  return members
+end
+
+local function saveMembersSoon()
+  if savingMembers then return end
+  savingMembers = true
+  SetTimeout(State.RESPONDERS_SAVE_MS, function()
+    savingMembers = nil
+    members = Pure.pruneMembers(loadMembers(), os.time(), Pure.MEMBER_MAX_AGE_S, Pure.MEMBER_CAP)
+    pcall(function() SetResourceKvp(KVP_MEMBERS, json.encode(members)) end)
+  end)
+end
+
+function State.noteMember(license, membershipId)
+  if type(license) ~= 'string' then return end
+  if Pure.noteMember(loadMembers(), license, membershipId, os.time()) then saveMembersSoon() end
+end
+
+function State.memberOf(license)
+  if type(license) ~= 'string' then return nil end
+  local e = loadMembers()[license]
+  return e and e.m or nil
+end
+
 function State.noteUnits(units)
   roster = Pure.unitRoster(units)
 end
 
-function State.noteDuty(discordId, onDuty)
-  if type(discordId) ~= 'string' then return end
-  roster[discordId] = onDuty and true or nil
+function State.noteDuty(ids, onDuty)
+  Pure.noteRoster(roster, ids, onDuty)
 end
 
 function State.noteResponder(discordId, isResponder)
   if Pure.noteResponder(loadResponders(), discordId, isResponder, os.time()) then saveRespondersSoon() end
 end
 
-function State.joinRank(discordId)
-  return Pure.joinRank(discordId, roster, loadOurs(), loadResponders())
+function State.joinRank(account)
+  if type(account) ~= 'table' then return Pure.JOIN_RANK.other end
+  local ids = { discordId = account.discordId, license = account.license, membershipId = account.membershipId or State.memberOf(account.license) }
+  return Pure.joinRank(ids, roster, loadOurs(), loadResponders())
 end
 
 local function copy(v)
@@ -120,6 +155,12 @@ local function setBag(src, value)
   if not fine then
     bagSet[src] = nil
     error(err, 0)
+  end
+end
+
+function State.clearBags()
+  for src, last in pairs(bagSet) do
+    if last.value ~= nil then pcall(setBag, src, nil) end
   end
 end
 
@@ -368,12 +409,13 @@ function State.setUnit(src, unit)
     local ok, err = pcall(cb, tonumber(src), unit, before)
     if not ok then print(('^1[statewide] unit change: %s^7'):format(err)) end
   end
-  State.noteDuty(p.discordId, unit ~= nil)
+  local membershipId = (unit and unit.membershipId) or (before and before.membershipId) or p.membershipId
+  State.noteDuty({ discordId = p.discordId, membershipId = membershipId }, unit ~= nil)
   State.touch(src)
   mirror(tonumber(src), unit)
   State.broadcastSoon()
   if not unit and was then
-    State.release(p.discordId)
+    State.release(p.account or { discordId = p.discordId }, membershipId)
     if Config.tablet.requireDuty then TriggerClientEvent('statewide:client:tablet', tonumber(src), { drop = true }) end
   end
   if (unit ~= nil) ~= was then
@@ -408,11 +450,11 @@ local function readopt(account, unit)
   local res = api('POST', '/units/{discordId}/connection', 'units', { params = { discordId = Pure.playerSlot(account) }, body = { connected = true }, as = account })
   if res.status == 200 and res.data then
     local back = type(res.data.unit) == 'table' and res.data.unit or nil
-    if back then State.claim(account.discordId) else State.release(account.discordId) end
+    if back then State.claim(account, back.membershipId) else State.release(account, unit.membershipId) end
     return back
   end
   if res.problem and res.problem.code == 'not_found' then
-    State.release(account.discordId)
+    State.release(account, unit.membershipId)
     return nil
   end
   return unit
@@ -446,6 +488,7 @@ function State.refresh(src, priority)
     p.discordId = account.discordId
     p.membershipId = type(res.data.member) == 'table' and res.data.member.membershipId or nil
     p.account = account
+    State.noteMember(account.license, p.membershipId)
     p.checkedAt = GetGameTimer()
     State.setAgency(src, res.data.agency)
     State.setUnit(src, res.data.unit)
@@ -454,6 +497,7 @@ function State.refresh(src, priority)
   elseif res.problem and (res.problem.code == 'not_member' or res.problem.code == 'identity_mismatch') then
     local p = State.get(src)
     p.membershipId = nil
+    State.noteMember(account.license, nil)
     p.checkedAt = GetGameTimer()
     State.setAgency(src, nil)
     State.setUnit(src, nil)

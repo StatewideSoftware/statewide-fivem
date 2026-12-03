@@ -26,8 +26,9 @@ Statewide API (`/api/v1`) with your community's API key.
 - Unit tracking: on-duty positions reach the live map every few seconds, and a unit can hide itself with
   `/tracking off` where the community allows it.
 - Frameworks: a character picked in NAT Framework V2 or C7 Framework V3 (off by default) becomes the player's CAD
-  character, and a department character signs the player on in that department. Any other framework connects with
-  three exports (see Connect your framework).
+  character, and a department character signs the player on in that department. QBCore and Qbox (off by default) keep
+  characters, vehicles and licenses in the CAD and make the loaded character the player's CAD character. Any other
+  framework connects with three exports (see Connect your framework).
 - Events and exports for your own resources (see Events for other resources and Exports).
 
 ## Requirements
@@ -98,7 +99,7 @@ Config.commands.regveh.enabled = false
 | `duty` | `/duty <department> [callsign]` | Signs on duty (department abbreviation). With no callsign, your roster callsign is used, else the one from your last shift there. |
 | `clockin` | `/clockin [department]` | Clocks in for duty time without a unit in the CAD. Name the department when you hold seats in more than one. The time shows in the department's duty reports, and a unit you sign on during it is not counted twice. A department that signs units on with a clock-in (CAD, Manage, Duty settings) also signs you on with your roster callsign. |
 | `clockout` | `/clockout` | Clocks out, and signs off the unit the clock-in signed on. Leaving the server clocks you out at once; if the server stops without saying so, the CAD clocks you out 5 minutes after it last saw you. |
-| `offduty` | `/offduty` | Signs off. Leaving the server keeps your unit, status and call for the community's **Keep a dropped unit for** time (CAD admin, MDT settings; 5 minutes by default) and rejoining in time takes them back; at 0 leaving signs off at once. |
+| `offduty` | `/offduty` | Signs off. Leaving the server keeps your unit, status and call for the community's **Keep a dropped unit for** time (CAD admin, MDT settings; 5 minutes by default) and rejoining in time takes them back; at 0 leaving signs off at once. Stopping the resource counts as everyone leaving, and a restart inside that time takes every unit back for the players still on the server. |
 | `status` | `/status <code>` | Sets the unit status by its code or label. A radio 10-code works too (`10-8` available, `10-6` busy, `10-7` unavailable, `10-97` or `10-76` en route, `10-23` on scene, `10-41` on duty, `10-42` off duty) when the community has no code of that name. An unknown code lists the ones that work. |
 | `911` | `/911 <message>` | A 911 call at your street and postal, as your active character. With no dispatcher on duty, on-duty LEO and Fire/EMS also get it in chat. |
 | `911a` | `/911a <message>` | An anonymous 911. Locked while you are on duty. |
@@ -124,7 +125,7 @@ Config.commands.regveh.enabled = false
 | `citations` | `/citations` | Opens the citations an officer asked you to sign, newest first, as a paper sheet. Type your character's full name and press Sign, press Keep to keep it as an item, or Close to leave it unsigned for later (on the CAD or with `/citations`). |
 | `callhud` | `/callhud` | Hides the call HUD for you, or shows it again. The choice is kept by your FiveM license on the server, through reconnects and restarts. With `Config.callHud.enabled = false` it stays off for everyone. |
 | `mugshot` | `/mugshot <ssn or id>` | Takes a booking photo of the suspect standing next to you, by their character's SSN or their server id. Needs a unit on duty, `records.create` and the **lookup** scope on the key, and the `screenshot-basic` resource (see Booking photos). |
-| `link` | `/link <code>` | Links this game account to your Statewide account with a code from your profile page on the community website (10 minutes, single use). The server reads your FiveM license itself and the CAD links it to the account that made the code, then names that account in chat. Needs the **units** or **civilian** scope; off with `Config.identity.allowLink = false`. |
+| `link` | `/link <code>` | Links this game account to your Statewide account with a code from your profile page on the community website (10 minutes, single use). The server reads your FiveM license itself and the CAD links it to the account that made the code, then names that account in chat. Needs the **units** or **civilian** scope and **Link players** on the key, which only the community owner can turn on; off with `Config.identity.allowLink = false`. |
 
 Any text goes through `/911`, `/911a`, `/311` and `/311a`, however short. A command typed without what it needs answers with
 one example, such as `Say what's happening, for example: /911 shots fired near Legion Square.` When the CAD refuses
@@ -226,7 +227,7 @@ interval are server convars (see Install).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `Config.modules` | `ers = 'auto', wraith = 'auto', lbphone = 'auto', phoneapp = 'auto', nat = 'auto', c7fw = false` | Optional integrations. `'auto'` turns one on when its resource is started (now or later), `true` forces it on, `false` leaves it off and registers nothing. |
+| `Config.modules` | `ers = 'auto', wraith = 'auto', lbphone = 'auto', phoneapp = 'auto', nat = 'auto', c7fw = false, qbox = false, qbcore = false` | Optional integrations. `'auto'` turns one on when its resource is started (now or later), `true` forces it on, `false` leaves it off and registers nothing. |
 | `Config.ers` | see Night's ERS | The Night's ERS integration. |
 | `Config.wraith` | see Wraith ALPR | Flagged plate alerts from Wraith ARS 2X. |
 | `Config.lbPhone` | see LB Phone | 911 texts to LB Phone companies, replies to the caller and officer alerts on the phone. |
@@ -250,7 +251,8 @@ interval are server convars (see Install).
 | `Config.framework` | `allow = {}`, `connectors = {}` | Resources allowed to call exports, by resource name. `allow` covers the sync exports (`SyncCharacter`, `SyncVehicle`, `SyncLicense`); `connectors` covers the character and duty exports (`SetActiveCharacter`, `ClearActiveCharacter`, `SetDuty`). Any other caller is refused. The NAT and C7 modules need neither list. |
 | `Config.nat` | `resource = 'framework'`, `departments = { civ_level = 'civilian' }`, `autoDuty = true`, `pollSeconds = 3`, `dateOrder = 'dmy'` | NAT Framework V2 (see Connect your framework). `departments` maps a NAT department key (`level`) to `'civilian'` or a CAD department abbreviation. `pollSeconds` is how often the played character is checked. `dateOrder` reads a DOB written as `04/05/1990` (`'dmy'` or `'mdy'`). |
 | `Config.c7fw` | `resource = 'c7-scripts-framework-v3'`, `departments = { civilian = 'civilian' }`, `autoDuty = true`, `dateOrder = 'dmy'` | C7 Framework V3 (see Connect your framework). `departments` maps a C7 character department to `'civilian'` or a CAD department abbreviation. |
-| `Config.sync` | `enabled = false`, `framework = 'standalone'`, `resyncOnStart = true`, `flushSeconds = 2`, `pageSize = 100`, `dateOrder = 'dmy'`, `genders = {...}`, `standalone = {...}` | Copies characters, vehicles and licenses from your framework's database into the CAD. See Framework sync. The API key needs the `sync` scope. |
+| `Config.qb` | `resources = { qbox = 'qbx_core', qbcore = 'qb-core' }`, `activeCharacter = true`, `licenses = { driver = 'Driver License', weapon = 'Weapon License', business = 'Business License' }`, `rescanSeconds = 300`, `dateOrder = 'dmy'` | QBCore and Qbox (see QBCore and Qbox). `licenses` maps a framework license code to a license type name or code in the CAD; a code not listed is not synced. `rescanSeconds` is how often the vehicles of characters in play are read again. `activeCharacter = false` leaves the CAD character alone. |
+| `Config.sync` | `enabled = false`, `framework = 'auto'`, `resyncOnStart = true`, `flushSeconds = 2`, `pageSize = 100`, `dateOrder = 'dmy'`, `genders = {...}`, `standalone = {...}` | Copies characters, vehicles and licenses from your framework's database into the CAD. See Framework sync. The API key needs the `sync` scope. |
 
 ## Locations
 
@@ -282,6 +284,18 @@ With `requireDuty = true` (the default) the CAD gives a sign-in code only to a p
 community (signed on with `/duty`, on the web MDT or by a dispatcher); anyone else sees "You are not on duty" with
 the next step `Go on duty with /duty`. Going off duty unloads the MDT, and the next open asks again. The CAD checks
 this, not the game server, so a modified client cannot skip it. Set `requireDuty = false` to let every member open it.
+
+A player whose Statewide account has two-factor on approves each tablet sign-in on statewide.gg. The tablet shows a
+4-character code and when it expires (5 minutes), the player's bell in the community shows the request, and the player
+enters the code there and presses Approve. The game server asks the CAD for the answer every 2 seconds and then signs the
+tablet in as usual. **Cancel** ends the request. **Close** hides the tablet and the request keeps waiting, so the next
+open shows the same code. An answer that arrives while the tablet is closed is kept on the game server for that player
+and shown on the next open: an approval signs the tablet in if that open comes within 45 seconds, after that it reads
+as expired. A denied or expired request says so, and the next open shows a new code. If the
+CAD has not answered after 15 seconds of "Signing in to the CAD...", the tablet says so and the next open tries again. The tablet session an approval signed in ends
+when the player leaves the server or after 12 hours; stopping the resource cancels waiting requests and ends those
+sessions too. The game server keeps the request's token to itself and the player's game only sees the code. Two-factor
+accounts need this resource at 1.4.0 or later; an older one tells those players the server needs the update.
 
 `scale = 'auto'` sizes the MDT from the screen height (1 at 1080p up to 1.6 at 4K). **A-** and **A+** in the title
 bar make it smaller or larger in steps of 0.1, from 0.8 to 2; the choice is kept per player in client KVP
@@ -714,8 +728,9 @@ one poll.
 
 **Map it** on a call in the web MDT (`unit.waypoint`, which needs the `units` scope on the key) sets a GPS waypoint at
 the call for the member who pressed it, with a `Waypoint set: 26-000044 (8047)` notification. The resource sends it to
-the one connected player with that Discord account and to nobody else; when that player is not on the server it is
-dropped. A key bound to a game server only receives waypoints for units that server signed on.
+the one connected player signed in to that account, by Discord or by a linked game license, and to nobody else; when
+that player is not on the server it is dropped. A key bound to a game server only receives waypoints for units that
+server signed on.
 
 ```lua
 AddEventHandler('statewide:911', function(call)
@@ -763,12 +778,53 @@ exports['statewide']:SyncLicense(row)
 Changes are sent in batches every `flushSeconds`. A character whose player is not a member of the community yet is
 skipped until the next push or resync. A character is never moved from one account to another.
 
+`Config.sync.framework = 'auto'` (the default) uses the QBCore and Qbox tables while one of them is on, and
+`Config.sync.standalone` otherwise. Set `'standalone'` to always use your own table map.
+
+### QBCore and Qbox
+
+Turn the module on with `Config.modules.qbox = 'auto'` or `Config.modules.qbcore = 'auto'` (both off by default). It
+reads `players` (and Qbox's `users`) and `player_vehicles` through `oxmysql`, needs no table map, and never writes
+to them. Both frameworks send under one source, `qbcore`, keyed by `citizenid`, so moving a server from QBCore to
+Qbox on the same database creates nothing twice.
+
+- Characters: first and last name, date of birth (QBCore's `00-00-0000` placeholder counts as none, and such a
+  character is skipped), gender (`0` and `1` through `Config.sync.genders`) and phone (Qbox's `phone_number` first).
+  The owner is the player's `license:` identifier, or Qbox's linked Discord account; a `license2:` value is never used.
+- Vehicles: one per `player_vehicles` row, with its plate and spawn name as the model. Make, color and year stay CAD
+  data.
+- Licenses: each license held `true` in the character's framework metadata and listed in `Config.qb.licenses`, as
+  `<citizenid>:<code>`. A code missing from the map prints one line per start. Only licenses the character holds are sent.
+  A license switched off or revoked inside the framework is not mirrored: the CAD keeps showing it until staff change
+  it there.
+
+When a character loads, that character, its vehicles and its licenses are sent at once, and its licenses again when
+they change. Neither framework announces a bought car, so every `rescanSeconds` the vehicles of characters in play are
+read in one query and only new or changed ones are sent.
+
+The resource's API key with the `sync` scope is trusted to say which player a character belongs to: each push names
+the member by the player's Discord account or by a license linked and confirmed in the CAD. Anyone holding the key
+can name any member, so keep it secret like any other server credential and never put it in a client file.
+
+Communities that imported their QBCore or Qbox tables into the CAD keep those records. The first sync takes over an
+imported character with the same `citizenid` (same SSN and records) only for the member the push names, and only when
+that member owns it; the imported vehicles of that character with the same id, and that character's existing license
+of the same type that no sync owns yet, follow. A push that names no member here is reported as `owner_unverified`,
+and one that names another member as `owner_changed`; either way the imported record stays as it is, and the next
+sync after the player links their account takes it over. Each takeover is
+recorded in the audit log under the API key. A plate already in the CAD from `/regveh` is reported as `plate_taken`
+and not sent.
+
 ## Connect your framework
 
 When a player picks a character in their framework, the CAD follows: a civilian character becomes their active
 character (`/getciv`, the `/id` card and the tablet show it), and a department character clears the active character
 and signs them on in that department. Switching characters signs off the unit the resource signed on; leaving the
-server signs everyone off as before. `/setciv`, `/duty` and the website keep working beside it.
+server signs everyone off as before. `/setciv`, `/duty` and the website keep working beside it. After a restart of
+`statewide`, or when a player rejoins inside the **Keep a dropped unit for** time, a player still on duty with the unit
+the resource signed on for the same character keeps it without a message, and switching characters or `SetDuty(false)`
+signs it off as usual. A unit signed on any other way, or for another character, stays as it is and the player is told
+why nothing changed.
 
 The API key needs the `civilian`, `units` and `sync` scopes. Each player is known by the Discord account on their
 connection, read on the server; a player without Discord gets the usual message and nothing is sent.
@@ -831,6 +887,16 @@ Config.c7fw.departments = {
 Starting the framework after `statewide` turns its module on without a restart, and the characters already playing are
 picked up at once.
 
+### QBCore and Qbox
+
+Off by default. With the module on (see Framework sync), the character a player loads becomes their CAD character, and
+logging out or leaving clears it. QBCore and Qbox characters are always civilians here: duty stays with
+`Config.clockIn.jobs` and the framework's duty toggle. The module is idle while `qbx_core` or `qb-core` is not
+started, and starting it later turns it on without a restart; with both started only Qbox is used. While the NAT or C7
+module is on, it leaves the CAD character to that module and prints one line. The resource listens only to the
+framework's own server events, sent by the framework resource itself, and reads the character again from the framework;
+a character whose license identifier is not the player's own is refused with one `not_owner` line and nothing is sent.
+
 ### Any other framework
 
 List your resource in `Config.framework.connectors`, then call these server exports from it:
@@ -857,7 +923,7 @@ AddEventHandler('statewide:characterLinked', function(src, character)
 end)
 ```
 
-`externalSource` is `nat`, `c7fw` or `resource:<your resource>`. `getActiveCharacter`, `getUnit` and `isOnDuty` read the
+`externalSource` is `nat`, `c7fw`, `qbcore` or `resource:<your resource>`. `getActiveCharacter`, `getUnit` and `isOnDuty` read the
 result.
 
 ## Exports
@@ -906,6 +972,9 @@ local units = exports['statewide']:getUnits()
 Each entry is `{id, onDuty, status}` plus either `callsign`, `department` and `isPanic`, or `masked = true` and the
 `department` label the CAD shows for that unit. `id` is the player's server id. Within a second of any unit change the
 server sends only what changed, and `statewide:units` fires with the whole updated list.
+
+When the resource stops it clears `statewide:unit` on every player and `statewide:unregistered` on every vehicle it
+locked.
 
 Compatibility: before this setting the bag always carried `{callsign, department, status, isPanic}`. A UI that reads
 `callsign` or `department` from it keeps working while isolation is off. With isolation on it gets `nil` for both;
@@ -1010,6 +1079,8 @@ cad:clearSceneMarker(markerId, function(result) end)
 - The tablet's NUI (`nui/`) holds no key, loads nothing remote but the sign-in link the server sends, and takes
   messages only from the game, never from another resource's page. The
   `statewide:tablet` net event carries no data, and each player may open the tablet once per `Config.tablet.cooldown`.
+  `statewide:tablet:cancel` carries no data either and cancels only the two-factor request the server holds for that
+  player; `statewide:tablet:seen` carries no data and only clears the answer the server kept for that player.
 - The call HUD shows only calls the CAD returns for that player. Its one net event, `statewide:callHud`, carries a call
   number that must be one the server sent that player, at most once per `Config.callHud.cooldown`.
 - Positions, speed and vehicle type are read on the server (OneSync). On-duty clients send only street, cross street, postal
@@ -1033,12 +1104,14 @@ cad:clearSceneMarker(markerId, function(result) end)
   two places (one when the setting is 2 or 3), so a panic during a full server restart is sent at once. Reads for joining
   players and reports of dropped units go out ten per second: players with a unit on duty first, then players who held
   a responder seat in the last 30 days (their Discord IDs, kept in server KVP `statewide:responders`), then everyone
-  else.
+  else. For players signed in by a linked game license, the server also keeps that license with the account it belongs
+  to: in `statewide:units` for units this server signed on, and in `statewide:members` (dropped after 30 days, at most
+  2000 kept).
 - Server status: every 60 s the resource sends `PUT /server/status` with only the number of connected players and
-  `sv_maxclients`, never names, identifiers or addresses; on a txAdmin shutdown warning it sends the server as offline.
-  The key needs the **units** scope; without it the console says so once and the reports stop. In the CAD, choose under
-  **Site > Server Status** whether the server shows on your public site, its name there and its cfx.re join code for the
-  Connect button. A server that stops reporting shows offline after three minutes.
+  `sv_maxclients`, never names, identifiers or addresses; on a txAdmin shutdown warning, or when the resource stops, it
+  sends the server as offline. The key needs the **units** scope; without it the console says so once and the reports
+  stop. In the CAD, choose under **Site > Server Status** whether the server shows on your public site, its name there
+  and its cfx.re join code for the Connect button. A server that stops reporting shows offline after three minutes.
 - Errors: FXServer hands Lua only `HTTP <status>: <body>` on a refusal; the resource reads the problem code from it
   and shows the player a line from `shared/locale.lua`. FXServer drops a call after 5 s when the CAD has sent nothing back,
   and the resource stops waiting after 15 s for an answer that has started. Either way a command that changes something

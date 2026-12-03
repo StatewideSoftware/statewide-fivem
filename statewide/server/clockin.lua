@@ -111,13 +111,8 @@ function ClockIn.watch(generation)
 end
 
 local function frameworkJob(src)
-  for _, name in ipairs({ 'qbx_core', 'qb-core' }) do
-    if GetResourceState(name) == 'started' then
-      local ok, player = pcall(function() return exports[name]:GetPlayer(src) end)
-      local data = ok and type(player) == 'table' and player.PlayerData
-      if type(data) == 'table' and type(data.job) == 'table' then return data.job end
-    end
-  end
+  local data = Qb and Qb.player(src)
+  if type(data) == 'table' and type(data.job) == 'table' then return data.job end
   return nil
 end
 

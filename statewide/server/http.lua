@@ -106,6 +106,10 @@ local function request(method, template, scope, opts)
     headers['Content-Type'] = 'application/json'
     data = json.encode(opts.body)
   end
+  if opts.fire then
+    PerformHttpRequest(url, function() end, method, data, headers, { followLocation = false })
+    return { status = 0, fired = true }
+  end
   local deadline = tonumber(opts.deadline) or Pure.HTTP_DEADLINE_S
   local class = Pure.httpClass(method, template, opts.priority)
   local watched = Pure.lateWatched(method, template, opts.as ~= nil and Http.inCommand ~= nil and Http.inCommand())

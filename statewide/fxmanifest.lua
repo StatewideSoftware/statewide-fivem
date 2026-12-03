@@ -3,7 +3,7 @@ game 'gta5'
 
 author 'Statewide Software'
 description 'Statewide CAD bridge: duty, status, 911, panic, lookups and civilian commands over the Statewide API'
-version '1.3.0'
+version '1.4.0'
 license 'MIT'
 repository 'https://github.com/StatewideSoftware/statewide-fivem'
 
@@ -43,6 +43,9 @@ server_scripts {
   'server/modules.lua',
   'modules/nat/server.lua',
   'modules/c7fw/server.lua',
+  'modules/qb/pure.lua',
+  'modules/qb/player.lua',
+  'modules/qb/server.lua',
   'modules/ers/server.lua',
   'modules/witness/server.lua',
   'modules/wraith/server.lua',

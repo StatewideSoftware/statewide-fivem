@@ -376,19 +376,74 @@ end
 
 Pure.JOIN_RANK = { unit = 1, responder = 2, other = 3 }
 
-function Pure.joinRank(discordId, roster, ours, responders)
-  if type(discordId) ~= 'string' then return Pure.JOIN_RANK.other end
-  if (roster and roster[discordId]) or (ours and ours[discordId]) then return Pure.JOIN_RANK.unit end
-  if responders and responders[discordId] then return Pure.JOIN_RANK.responder end
+local function playerKeys(ids)
+  local out = {}
+  if type(ids) ~= 'table' then return out end
+  if type(ids.membershipId) == 'string' and ids.membershipId ~= '' then out[#out + 1] = ids.membershipId end
+  if type(ids.discordId) == 'string' and ids.discordId ~= '' then out[#out + 1] = ids.discordId end
+  return out
+end
+
+local function oursByLicense(ours, license)
+  if type(ours) ~= 'table' or type(license) ~= 'string' then return nil end
+  for k, v in pairs(ours) do
+    if v == license then return k end
+  end
+  return nil
+end
+
+function Pure.joinRank(ids, roster, ours, responders)
+  local keys = playerKeys(ids)
+  for _, k in ipairs(keys) do
+    if (roster and roster[k]) or (ours and ours[k]) then return Pure.JOIN_RANK.unit end
+  end
+  if oursByLicense(ours, type(ids) == 'table' and ids.license or nil) then return Pure.JOIN_RANK.unit end
+  for _, k in ipairs(keys) do
+    if responders and responders[k] then return Pure.JOIN_RANK.responder end
+  end
   return Pure.JOIN_RANK.other
+end
+
+function Pure.noteRoster(roster, ids, onDuty)
+  for _, k in ipairs(playerKeys(ids)) do roster[k] = onDuty and true or nil end
 end
 
 function Pure.unitRoster(units)
   local out = {}
   for _, u in ipairs(type(units) == 'table' and units or {}) do
-    if type(u) == 'table' and type(u.discordId) == 'string' then out[u.discordId] = true end
+    if type(u) == 'table' then Pure.noteRoster(out, u, true) end
   end
   return out
+end
+
+function Pure.claimOurs(ours, account, membershipId)
+  if type(account) ~= 'table' then return false end
+  if type(account.discordId) == 'string' then
+    ours[account.discordId] = true
+    return true
+  end
+  if type(membershipId) ~= 'string' or membershipId == '' or type(account.license) ~= 'string' then return false end
+  ours[membershipId] = account.license
+  return true
+end
+
+function Pure.releaseOurs(ours, account, membershipId)
+  local changed = false
+  for _, k in ipairs(playerKeys({ membershipId = membershipId, discordId = type(account) == 'table' and account.discordId or nil })) do
+    if ours[k] ~= nil then
+      ours[k] = nil
+      changed = true
+    end
+  end
+  if type(account) == 'table' then
+    local k = oursByLicense(ours, account.license)
+    while k do
+      ours[k] = nil
+      changed = true
+      k = oursByLicense(ours, account.license)
+    end
+  end
+  return changed
 end
 
 local function rankOf(item)
@@ -436,6 +491,39 @@ function Pure.noteResponder(map, discordId, isResponder, now)
   if type(seen) == 'number' and now - seen < Pure.RESPONDER_TOUCH_S then return false end
   map[discordId] = now
   return true
+end
+
+Pure.MEMBER_TOUCH_S = 86400
+Pure.MEMBER_MAX_AGE_S = 30 * 86400
+Pure.MEMBER_CAP = 2000
+
+function Pure.noteMember(map, license, membershipId, now)
+  if type(license) ~= 'string' then return false end
+  local seen = map[license]
+  if type(membershipId) ~= 'string' or membershipId == '' then
+    if seen == nil then return false end
+    map[license] = nil
+    return true
+  end
+  if type(seen) == 'table' and seen.m == membershipId and now - seen.at < Pure.MEMBER_TOUCH_S then return false end
+  map[license] = { m = membershipId, at = now }
+  return true
+end
+
+function Pure.pruneMembers(map, now, maxAge, cap)
+  local list = {}
+  for l, e in pairs(type(map) == 'table' and map or {}) do
+    if type(l) == 'string' and l:match('^license:%x+$') and type(e) == 'table' and type(e.m) == 'string' and type(e.at) == 'number' and now - e.at <= maxAge then
+      list[#list + 1] = { l = l, m = e.m, at = e.at }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.at ~= b.at then return a.at > b.at end
+    return a.l < b.l
+  end)
+  local out = {}
+  for i = 1, math.min(#list, cap) do out[list[i].l] = { m = list[i].m, at = list[i].at } end
+  return out
 end
 
 function Pure.pruneResponders(map, now, maxAge, cap)
@@ -833,6 +921,7 @@ function Pure.buildScript911(data, resource)
   local street, cross, postal, coords = scriptLabel(data.street), scriptLabel(data.crossStreet), scriptPostal(data.postal), scriptCoords(data.coords)
   if street == false or cross == false or postal == false or coords == false then return nil, 'validation' end
   if data.anonymous ~= nil and type(data.anonymous) ~= 'boolean' then return nil, 'validation' end
+  local pos = Pure.position(coords)
   return {
     description = text,
     location = Pure.locationText({ street = street, crossStreet = cross }) or 'Unknown',
@@ -840,6 +929,8 @@ function Pure.buildScript911(data, resource)
     anonymous = data.anonymous == true,
     origin = 'script',
     sourceResource = resource,
+    x = pos and pos.x,
+    y = pos and pos.y,
   }, coords
 end
 
@@ -1186,7 +1277,7 @@ function Pure.retryWait(method, problem, attempt, retry, rand, player)
   if attempt ~= 1 or retry == false or type(problem) ~= 'table' then return nil end
   local status = problem.status or 0
   if status == 429 then
-    if player then return nil end
+    if player and retry ~= true then return nil end
     local wait = math.max(1, problem.retryAfter or 1)
     if wait > Pure.RETRY_WAIT_MAX then return nil end
     return wait
@@ -1561,8 +1652,17 @@ end
 function Pure.staleGameUnits(units, connected, ours)
   local out = {}
   for _, u in ipairs(units or {}) do
-    local d = u.discordId
-    if u.dutySource == 'game' and d and ours[d] and not connected[d] and not Pure.dropped(u) then out[#out + 1] = d end
+    if u.dutySource == 'game' and not Pure.dropped(u) then
+      local keys = playerKeys(u)
+      local mine
+      for _, k in ipairs(keys) do mine = mine or ours[k] end
+      local license = type(mine) == 'string' and mine or nil
+      local live = license ~= nil and connected[license] ~= nil
+      for _, k in ipairs(keys) do live = live or connected[k] ~= nil end
+      if mine and not live and (u.discordId or license) then
+        out[#out + 1] = { discordId = u.discordId, membershipId = u.membershipId, license = not u.discordId and license or nil }
+      end
+    end
   end
   return out
 end
@@ -1647,11 +1747,14 @@ end
 
 function Pure.waypointTarget(p, players)
   if type(p) ~= 'table' or type(players) ~= 'table' then return nil end
-  if type(p.discordId) ~= 'string' or p.discordId == '' then return nil end
+  local keys = playerKeys(p)
+  if #keys == 0 then return nil end
   if not Pure.isCallNumber(p.callNumber) or not Pure.validWaypoint(p.x, p.y) then return nil end
+  local membershipId = type(p.membershipId) == 'string' and p.membershipId ~= '' and p.membershipId or nil
+  local discordId = type(p.discordId) == 'string' and p.discordId ~= '' and p.discordId or nil
   local found
   for i = 1, #players do
-    if players[i].discordId == p.discordId then
+    if Pure.namesPlayer(membershipId, discordId, players[i]) then
       if found then return nil end
       found = players[i].src
     end
@@ -1808,12 +1911,109 @@ function Pure.linkRefusalKey(problem)
   return nil
 end
 
+local APPROVAL_CHAR = '[0-9A-HJKMNP-TV-Z]'
+local APPROVAL_CODE = '^' .. APPROVAL_CHAR:rep(4) .. '$'
+local APPROVAL_ENDS = { denied = 'denied', expired = 'expired', cancelled = 'expired', approved = 'approval_lost' }
+local APPROVAL_LIMITS = { tablet_approvals = true, tablet_approvals_key = true }
+
 function Pure.tabletError(res)
   local code = res and res.problem and res.problem.code
+  if code == 'rate_limited' and APPROVAL_LIMITS[res.problem.reason] then return 'approval_limit' end
   if type(code) == 'string' and code:match('^[%l_]+$') then return code end
   local status = res and res.status or 0
   if status == 0 then return 'network' end
   return 'http_' .. tostring(math.floor(status))
+end
+
+Pure.APPROVAL_POLL_S = 2
+Pure.APPROVAL_TTL_S = 300
+Pure.APPROVAL_GRACE_S = 40
+Pure.APPROVAL_BACKOFF_MAX_S = 30
+
+function Pure.isApprovalCode(code)
+  return type(code) == 'string' and code:match(APPROVAL_CODE) ~= nil
+end
+
+function Pure.tabletApproval(data)
+  if type(data) ~= 'table' or type(data.approval) ~= 'table' then return nil end
+  local a = data.approval
+  if not Pure.isApprovalCode(a.code) or not Pure.isTabletToken(a.requestToken) then return nil end
+  return { code = a.code, token = a.requestToken, seconds = Pure.APPROVAL_TTL_S }
+end
+
+function Pure.approvalWaiting(entry, nowMs)
+  local left = math.max(0, math.ceil((entry.endsAt - nowMs) / 1000))
+  return { approval = { code = entry.code, expiresIn = math.min(Pure.APPROVAL_TTL_S, left) } }
+end
+
+function Pure.approvalPrompt(p)
+  if type(p) ~= 'table' or not Pure.isApprovalCode(p.code) then return nil end
+  local s = tonumber(p.expiresIn)
+  if not s or s ~= s then return nil end
+  return { code = p.code, expiresIn = math.floor(math.max(0, math.min(Pure.APPROVAL_TTL_S, s))) }
+end
+
+function Pure.approvalBackoff(failures)
+  return math.min(Pure.APPROVAL_BACKOFF_MAX_S, Pure.APPROVAL_POLL_S * 2 ^ math.max(0, (tonumber(failures) or 1) - 1))
+end
+
+function Pure.approvalAnswer(res, failures)
+  failures = tonumber(failures) or 0
+  if type(res) ~= 'table' then res = {} end
+  local status = tonumber(res.status) or 0
+  local data = type(res.data) == 'table' and res.data or {}
+  if status == 201 then
+    if data.status ~= 'approved' or not Pure.isTabletToken(data.tabletToken) or Pure.isLinkOpenUrl(data.url) then return { error = 'error' } end
+    local payload = Pure.tabletPayload({ url = data.url, tabletToken = data.tabletToken })
+    if not payload then return { error = 'error' } end
+    return { payload = payload }
+  end
+  if status == 200 then
+    if data.status == 'pending' then return { wait = Pure.APPROVAL_POLL_S, failures = 0 } end
+    if APPROVAL_ENDS[data.status] then return { error = APPROVAL_ENDS[data.status] } end
+    return { error = 'error', cancel = true }
+  end
+  if status == 404 then return { error = 'expired' } end
+  local problem = type(res.problem) == 'table' and res.problem or {}
+  if problem.code == 'not_configured' then return { error = 'not_configured' } end
+  if status == 429 or status == 0 or status >= 500 then
+    local wait = Pure.approvalBackoff(failures + 1)
+    local after = tonumber(problem.retryAfter)
+    if status == 429 and after then wait = math.max(wait, math.min(Pure.APPROVAL_BACKOFF_MAX_S, after)) end
+    return { wait = wait, failures = failures + 1 }
+  end
+  return { error = Pure.tabletError(res), cancel = true }
+end
+
+Pure.APPROVAL_LINK_S = 45
+
+local KEPT_ENDS = { denied = true, approval_lost = true }
+
+function Pure.keepable(payload)
+  if type(payload) ~= 'table' then return false end
+  return payload.url ~= nil or KEPT_ENDS[payload.error] == true
+end
+
+function Pure.keptAnswer(answer, nowMs)
+  local payload = type(answer) == 'table' and answer.payload or nil
+  if type(payload) ~= 'table' then return { error = 'expired' } end
+  if payload.url and nowMs >= answer.linkUntil then return { error = 'expired' } end
+  return payload
+end
+
+Pure.CANCEL_RETRIES = 1
+Pure.REPORT_RETRIES = 5
+
+function Pure.reportRetry(res, attempt, max)
+  local status = type(res) == 'table' and tonumber(res.status) or 0
+  if status >= 200 and status < 300 then return nil end
+  if type(res) == 'table' and type(res.problem) == 'table' and res.problem.code == 'not_configured' then return nil end
+  if attempt > (tonumber(max) or 0) then return nil end
+  if status ~= 0 and status ~= 429 and status < 500 then return nil end
+  local wait = Pure.approvalBackoff(attempt)
+  local after = status == 429 and type(res.problem) == 'table' and tonumber(res.problem.retryAfter) or nil
+  if after then wait = math.max(wait, math.min(Pure.APPROVAL_BACKOFF_MAX_S, after)) end
+  return wait
 end
 
 function Pure.vehicleLabel(raw, label)
@@ -2828,6 +3028,14 @@ end
 
 Pure.MUGSHOT_MAX_BASE64 = 2796204
 
+function Pure.mugshotFrame(head, forward)
+  return {
+    cam = { x = head.x + forward.x * 1.1, y = head.y + forward.y * 1.1, z = head.z + 0.06 },
+    aim = { x = head.x, y = head.y, z = head.z - 0.03 },
+    fov = 32.0,
+  }
+end
+
 function Pure.mugshotMode(setting, state)
   if setting == false or setting == 'off' then return 'off' end
   if state ~= 'started' then return 'absent' end
@@ -3245,6 +3453,97 @@ function Pure.frameworkTransition(prev, nextChar, map, autoDuty)
   if not (prev and prev.role == 'department') then actions[#actions + 1] = { kind = 'clearCharacter' } end
   if autoDuty ~= false then actions[#actions + 1] = { kind = 'signOn', department = nextSession.department, callsign = nextSession.callsign } end
   return actions, nextSession
+end
+
+local function frameworkExternalId(session)
+  local id = session.externalId
+  if id == nil then return nil end
+  return tostring(id)
+end
+
+Pure.FRAMEWORK_RECORD_MAX_AGE_S = 86400
+Pure.FRAMEWORK_RECORD_CAP = 500
+
+local function accountItemShaped(item)
+  if type(item) ~= 'string' then return false end
+  local d = item:match('^%d+$')
+  if d then return #d >= 15 and #d <= 22 end
+  return item:match('^license:%x+$') ~= nil
+end
+
+function Pure.frameworkKey(account, externalSource)
+  if type(account) ~= 'table' or type(externalSource) ~= 'string' or externalSource == '' or externalSource:find('|', 1, true) then return nil end
+  local item = Pure.playerItem(account)
+  if not accountItemShaped(item) then return nil end
+  return item .. '|' .. externalSource
+end
+
+function Pure.frameworkRecord(account, session, unit, now)
+  if type(account) ~= 'table' or type(session) ~= 'table' or type(unit) ~= 'table' then return nil end
+  if not Pure.frameworkKey(account, session.externalSource) or type(unit.id) ~= 'string' then return nil end
+  return { s = session.externalSource, e = frameworkExternalId(session), u = unit.id, t = tonumber(now) or 0 }
+end
+
+function Pure.frameworkRecordValid(key, record)
+  if type(key) ~= 'string' or type(record) ~= 'table' then return false end
+  if type(record.s) ~= 'string' or type(record.u) ~= 'string' or type(record.t) ~= 'number' then return false end
+  if record.e ~= nil and type(record.e) ~= 'string' then return false end
+  local item, source = key:match('^(.-)|(.+)$')
+  return accountItemShaped(item) and source == record.s
+end
+
+function Pure.pruneFrameworkRecords(map, now, maxAge, cap)
+  local list = {}
+  for key, record in pairs(type(map) == 'table' and map or {}) do
+    if Pure.frameworkRecordValid(key, record) and now - record.t <= maxAge then list[#list + 1] = { key = key, record = record } end
+  end
+  table.sort(list, function(a, b)
+    if a.record.t ~= b.record.t then return a.record.t > b.record.t end
+    return a.key < b.key
+  end)
+  local out = {}
+  for i = 1, math.min(#list, cap) do
+    local r = list[i].record
+    out[list[i].key] = { s = r.s, e = r.e, u = r.u, t = r.t }
+  end
+  return out
+end
+
+function Pure.touchFrameworkRecords(map, onDuty, now)
+  local out, touched = {}, 0
+  if type(map) ~= 'table' then return out, touched end
+  onDuty = type(onDuty) == 'table' and onDuty or {}
+  for key, record in pairs(map) do
+    local item = type(key) == 'string' and key:match('^(.-)|') or nil
+    if item and type(record) == 'table' and record.u ~= nil and onDuty[item] == record.u and record.t ~= now then
+      out[key] = { s = record.s, e = record.e, u = record.u, t = now }
+      touched = touched + 1
+    else
+      out[key] = record
+    end
+  end
+  return out, touched
+end
+
+function Pure.recordMatches(record, account, session)
+  if type(record) ~= 'table' or type(account) ~= 'table' or type(session) ~= 'table' then return false end
+  local key = Pure.frameworkKey(account, session.externalSource)
+  if not Pure.frameworkRecordValid(key, record) then return false end
+  return record.e == frameworkExternalId(session)
+end
+
+local function sameText(a, b)
+  return type(a) == 'string' and type(b) == 'string' and a:lower() == b:lower()
+end
+
+function Pure.adoptable(record, account, session, unit)
+  if not Pure.recordMatches(record, account, session) then return false end
+  if type(unit) ~= 'table' or unit.id ~= record.u or type(unit.department) ~= 'table' then return false end
+  if unit.status and unit.status.meaning == 'off_duty' then return false end
+  local department = session.department
+  if department ~= nil and not (sameText(department, unit.department.abbreviation) or sameText(department, unit.department.id)) then return false end
+  if session.callsign ~= nil and not sameText(session.callsign, unit.callsign) then return false end
+  return true
 end
 
 function Pure.callable(value)

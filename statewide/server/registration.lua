@@ -35,10 +35,25 @@ local function lookup(account, ssn, plate)
   return Pure.regPutProfile(state, ssn, plate, res.data.vehicles, now())
 end
 
+local locks = {}
+
 local function setLock(vehicle, locked)
   if not vehicle or vehicle == 0 or not DoesEntityExist(vehicle) then return end
+  if locked then
+    for v in pairs(locks) do
+      if not DoesEntityExist(v) then locks[v] = nil end
+    end
+  end
+  locks[vehicle] = locked or nil
   local bag = Entity(vehicle).state
   if (bag[BAG] == true) ~= locked then bag:set(BAG, locked or nil, true) end
+end
+
+function Registration.clearBags()
+  for vehicle in pairs(locks) do
+    locks[vehicle] = nil
+    pcall(setLock, vehicle, false)
+  end
 end
 
 function Registration.inspect(src)

@@ -2,6 +2,34 @@
 
 Downloads for every version are on the [releases page](https://github.com/StatewideSoftware/statewide-fivem/releases).
 
+## 1.4.0
+
+- Players whose Statewide account has two-factor on can open the tablet again. The tablet shows a 4-character code,
+  the player approves it on statewide.gg from the notification, and the tablet signs in. **Cancel** ends the request,
+  a denied or expired request says so, and the next open shows a new code.
+- A tablet session signed in this way ends when the player leaves the server, or when the resource stops.
+- The CAD opens these requests only for servers on 1.4.0 or later; older servers tell two-factor players to ask for
+  the update.
+- QBCore and Qbox servers can keep characters, vehicles and licenses in the CAD and make the loaded character the
+  player's CAD character. Turn it on with `Config.modules.qbox` or `Config.modules.qbcore`. Communities that imported
+  their QBCore or Qbox tables keep those records and SSNs. A QBCore duty toggle now clocks in on QBCore builds without
+  the `GetPlayer` export.
+- `Config.sync.framework` defaults to `'auto'`, which uses QBCore or Qbox while one is on and your own table map
+  otherwise.
+- After a restart, a player's unit started by a framework connector for the same character is taken back instead of a
+  second sign-on, and it stays through a rejoin.
+- Stopping the resource clears its state bags and reports its units dropped and the server offline. A restart takes
+  them back.
+- Players who join with a game license instead of Discord are ranked on join, signed off when a restart tidies up
+  units, and get Map it waypoints. The server remembers their membership across restarts.
+- A script's 911 coordinates become the call's position. A shared location whose postal is refused still moves the
+  call, and a typed location tag nobody on the server can place stores no position.
+- The booking photo camera sits higher so hair is not cut off.
+- `/ts` takes its postal from the server's postal resource, like a 911 call, and still opens the stop when the CAD
+  refuses that postal.
+- A location shared in an LB Phone text is checked against where the player stands on the server, not the position
+  the phone reports.
+
 ## 1.3.0
 
 - New `/clockin [department]` and `/clockout` clock you in for duty time without a unit in the CAD. Name the department

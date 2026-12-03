@@ -9,6 +9,9 @@ local refusals = {}
 local unmapped = {}
 local RETRY_SECONDS = { 5, 15, 45 }
 local QUEUE_MAX = 16
+local KVP_SIGNED = 'statewide:framework'
+local FRESH_MS = 3600000
+local signed
 
 local function now()
   return GetGameTimer() / 1000
@@ -17,6 +20,42 @@ end
 local function connected(src)
   src = tonumber(src)
   return src ~= nil and src > 0 and GetPlayerName(src) ~= nil
+end
+
+local function prune(map)
+  return Pure.pruneFrameworkRecords(map, os.time(), Pure.FRAMEWORK_RECORD_MAX_AGE_S, Pure.FRAMEWORK_RECORD_CAP)
+end
+
+local function loadSigned()
+  if signed then return signed end
+  local ok, map = pcall(function() return prune(json.decode(GetResourceKvpString(KVP_SIGNED) or '{}')) end)
+  signed = ok and type(map) == 'table' and map or {}
+  return signed
+end
+
+local function saveSigned()
+  local ok, map = pcall(prune, signed)
+  if not ok or type(map) ~= 'table' then return end
+  signed = map
+  pcall(function() SetResourceKvp(KVP_SIGNED, json.encode(signed)) end)
+end
+
+local function remember(account, session, unit)
+  local key = Pure.frameworkKey(account, session.externalSource)
+  if not key then return end
+  local map = loadSigned()
+  local record = Pure.frameworkRecord(account, session, unit, os.time())
+  if not record and map[key] == nil then return end
+  map[key] = record
+  saveSigned()
+end
+
+local function forget(account, externalSource)
+  local key = Pure.frameworkKey(account, externalSource)
+  local map = loadSigned()
+  if not key or map[key] == nil then return end
+  map[key] = nil
+  saveSigned()
 end
 
 local function codeOf(res)
@@ -51,6 +90,7 @@ local function signOff(src, account, session, job)
   local res = Commands.offDuty(src, account, 'manual')
   if res.status == 204 or codeOf(res) == 'not_found' then
     session.signedOn = nil
+    forget(account, session.externalSource)
     if Ers and live(src, job) then Ers.cadDuty(src, nil) end
     return true
   end
@@ -102,6 +142,7 @@ local function signOn(src, account, session, department, callsign, job)
   local res = Commands.signOn(src, account, department, callsign)
   if res.status == 201 then
     session.signedOn = true
+    if live(src, job) then remember(account, session, res.data and res.data.unit) end
     return true
   end
   local code = codeOf(res)
@@ -112,9 +153,35 @@ local function signOn(src, account, session, department, callsign, job)
   return false, transient(res)
 end
 
+local function adopt(src, account, session, job)
+  local record = loadSigned()[Pure.frameworkKey(account, session.externalSource) or '']
+  if not Pure.recordMatches(record, account, session) then return false end
+  local res = State.refresh(src)
+  if not live(src, job) then return false end
+  if not res then return false, true end
+  if res.status ~= 200 then return false, transient(res) end
+  local p = State.peek(src)
+  local unit = p and p.unit
+  if not (unit and unit.id == record.u) then
+    forget(account, session.externalSource)
+    return false
+  end
+  if not Pure.adoptable(record, account, session, unit) then return false end
+  record.t = os.time()
+  saveSigned()
+  session.signedOn = true
+  store(src, job, session)
+  return true
+end
+
 local function runCharacter(src, account, job)
   local prev = sessions[src]
   local actions, nextSession = Pure.frameworkTransition(prev, job.character, job.map, job.autoDuty)
+  if prev == nil and job.autoDuty and nextSession and nextSession.role == 'department' then
+    local adopted, again = adopt(src, account, nextSession, job)
+    if adopted then return false end
+    if again then return true end
+  end
   if job.clear and #actions == 0 and not (prev and prev.role == 'civilian') then actions = { { kind = 'clearCharacter' } } end
   local retry = false
   for i = 1, #actions do
@@ -151,6 +218,11 @@ local function runDuty(src, account, job)
       local ok, again = signOff(src, account, s, job)
       if not ok then return again == true end
     end
+    if not s then
+      local adopted, again = adopt(src, account, { role = 'duty', externalSource = job.label, department = job.department, callsign = job.callsign }, job)
+      if adopted then return false end
+      if again then return true end
+    end
     if not s or s.role ~= 'department' then
       s = { role = 'duty', externalSource = job.label }
       store(src, job, s)
@@ -159,7 +231,12 @@ local function runDuty(src, account, job)
     local _, again = signOn(src, account, s, job.department, job.callsign, job)
     return again == true
   end
-  if not (s and s.signedOn) then return false end
+  if not s then
+    s = { role = 'duty', externalSource = job.label }
+    local adopted, again = adopt(src, account, s, job)
+    if not adopted then return again == true end
+  end
+  if not s.signedOn then return false end
   local ok, again = signOff(src, account, s, job)
   if ok and s.role == 'duty' then store(src, job, nil) end
   return again == true
@@ -313,6 +390,34 @@ exports('SetDuty', function(src, onDuty, data)
   if not Framework.duty(src, false, nil, nil, 'resource:' .. resource) then return false, 'busy' end
   return true
 end)
+
+local function onDutyUnits()
+  local out = {}
+  for _, id in ipairs(GetPlayers()) do
+    local src = tonumber(id)
+    local account = src and Identity.getAccount(src)
+    local p = account and State.peek(src)
+    local unit = p and p.unit
+    local item = type(unit) == 'table' and type(unit.id) == 'string' and Pure.playerItem(account)
+    if item and not (unit.status and unit.status.meaning == 'off_duty') then out[item] = unit.id end
+  end
+  return out
+end
+
+local function keepFresh()
+  local map, touched = Pure.touchFrameworkRecords(loadSigned(), onDutyUnits(), os.time())
+  if touched == 0 then return end
+  signed = map
+  saveSigned()
+end
+
+local function freshTick()
+  local ok, err = pcall(keepFresh)
+  if not ok then print(('^1[statewide] framework records: %s^7'):format(tostring(err))) end
+  SetTimeout(FRESH_MS, freshTick)
+end
+
+SetTimeout(FRESH_MS, freshTick)
 
 AddEventHandler('playerDropped', function()
   local src = tonumber(source)

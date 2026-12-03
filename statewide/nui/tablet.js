@@ -1,5 +1,5 @@
 import { clampRect, defaultRect } from "./rect.js";
-import { EXPIRED, HIDDEN, LOAD_TIMEOUT_MS, MUGSHOT, READY, RESUME, RESUME_TIMEOUT_MS, isCloseKey, isFrameMessage, isGameMessage, isSignInUrl, keepMs, mugshotSsn, startScale, stepScale, tokenMessage } from "./frame.js";
+import { CODE_TIMEOUT_MS, EXPIRED, HIDDEN, LOAD_TIMEOUT_MS, MUGSHOT, READY, RESUME, RESUME_TIMEOUT_MS, approvalExpiry, isApprovalCode, isCloseKey, isFrameMessage, isGameMessage, isSignInUrl, keepMs, mugshotSsn, startScale, stepScale, tokenMessage } from "./frame.js";
 
 const resource = typeof window.GetParentResourceName === "function" ? window.GetParentResourceName() : "statewide";
 const $ = (id) => document.getElementById(id);
@@ -12,10 +12,17 @@ let expectedOrigin = null;
 let live = false;
 let timer = 0;
 let idle = 0;
+let waitCode = 0;
 let keep = 0;
 let closeKey = null;
 let token = null;
 let link = null;
+let approvalLabels = { code: "Code", expires: "Expires %s" };
+let generic = {
+  code: "error",
+  title: "The CAD could not sign you in",
+  next: "Close the tablet and try again in a moment. If it keeps failing, tell a server admin.",
+};
 let timeout = {
   code: "frame_timeout",
   title: "The MDT did not load",
@@ -44,12 +51,14 @@ function showStatus(kind) {
   $("status").hidden = kind === "frame";
   $("loading").hidden = kind !== "loading";
   $("error").hidden = kind !== "error";
+  $("approval").hidden = kind !== "approval";
   frame.hidden = kind !== "frame";
 }
 
 function stopFrame() {
   clearTimeout(timer);
   clearTimeout(idle);
+  clearTimeout(waitCode);
   expectedOrigin = null;
   live = false;
   token = null;
@@ -60,6 +69,7 @@ function stopFrame() {
 function requestCode() {
   stopFrame();
   showStatus("loading");
+  waitCode = setTimeout(() => handlers.error(generic), CODE_TIMEOUT_MS);
   post("code");
 }
 
@@ -109,6 +119,18 @@ const handlers = {
     if (typeof l.loading === "string") $("loading").textContent = l.loading;
     if (typeof l.timeoutTitle === "string") timeout = { ...timeout, title: l.timeoutTitle };
     if (typeof l.timeoutNext === "string") timeout = { ...timeout, next: l.timeoutNext };
+    if (typeof l.genericTitle === "string") generic = { ...generic, title: l.genericTitle };
+    if (typeof l.genericNext === "string") generic = { ...generic, next: l.genericNext };
+    for (const [id, key] of [
+      ["approval-cancel", "cancel"],
+      ["approval-tag", "approvalTag"],
+      ["approval-title", "approvalTitle"],
+      ["approval-next", "approvalNext"],
+    ]) {
+      if (typeof l[key] === "string") $(id).textContent = l[key];
+    }
+    if (typeof l.approvalCode === "string") approvalLabels = { ...approvalLabels, code: l.approvalCode };
+    if (typeof l.approvalExpires === "string") approvalLabels = { ...approvalLabels, expires: l.approvalExpires };
     closeKey = typeof m.key === "string" ? m.key : null;
     keep = keepMs(m.keepMinutes);
     clearTimeout(idle);
@@ -132,6 +154,16 @@ const handlers = {
     expectedOrigin = new URL(m.url).origin;
     frame.src = m.url;
     timer = setTimeout(() => handlers.error(timeout), LOAD_TIMEOUT_MS);
+  },
+  approval(m) {
+    if (!isApprovalCode(m.code)) return handlers.error({ code: "error", title: "The CAD sent an invalid sign-in code", next: "Tell a server admin." });
+    stopFrame();
+    const pin = $("approval-pin");
+    pin.textContent = m.code;
+    pin.setAttribute("aria-label", `${approvalLabels.code} ${m.code.split("").join(" ")}`);
+    $("approval-expires").textContent = approvalExpiry(approvalLabels.expires, m.expiresIn, Date.now());
+    showStatus("approval");
+    $("close").focus();
   },
   error(m) {
     stopFrame();
@@ -180,6 +212,10 @@ window.addEventListener("keydown", (e) => {
 });
 
 $("close").addEventListener("click", close);
+$("approval-cancel").addEventListener("click", () => {
+  hide();
+  post("cancel");
+});
 $("reset").addEventListener("click", () => {
   place(defaultRect(window.innerWidth, window.innerHeight));
   applyScale(startScale(configuredScale, null, window.innerHeight));

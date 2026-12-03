@@ -17,12 +17,24 @@ local function warnOnce(key, line)
   print(('^3[statewide] %s^7'):format(line))
 end
 
+local function adapterName()
+  local name = cfg().framework or 'standalone'
+  if name == 'auto' then name = Sync.auto and Sync.auto() or 'standalone' end
+  return name
+end
+
+function Sync.activeName()
+  if not cfg().enabled then return nil end
+  return adapterName()
+end
+
 local function active()
   local c = cfg()
   if not c.enabled then return nil end
-  local adapter = Sync.adapters[c.framework or 'standalone']
+  local name = adapterName()
+  local adapter = Sync.adapters[name]
   if not adapter then
-    warnOnce('adapter', ('Config.sync.framework %s has no adapter.'):format(tostring(c.framework)))
+    warnOnce('adapter', ('Config.sync.framework %s has no adapter.'):format(tostring(name)))
     return nil
   end
   return adapter
@@ -76,7 +88,11 @@ local function scheduleFlush()
   CreateThread(function()
     Wait(math.max(1, tonumber(cfg().flushSeconds) or 2) * 1000)
     while true do
-      flush()
+      local ok, err = pcall(flush)
+      if not ok then
+        print(('^1[statewide] sync flush: %s^7'):format(tostring(err)))
+        backoff = 0
+      end
       if backoff == 0 then break end
       Wait(backoff * 1000)
     end
@@ -124,18 +140,18 @@ function Sync.resync()
     for _, entity in ipairs(Pure.SYNC_ENTITIES) do
       local offset, skipped = 0, 0
       while true do
-        local rows, pageErr = adapter.page(entity, offset, size)
+        local rows, pageErr, scanned = adapter.page(entity, offset, size)
         if not rows then error(('%s read failed: %s'):format(entity, tostring(pageErr)), 0) end
         local items = {}
         for i = 1, #rows do
           local item = adapter.normalize(entity, rows[i])
           if item then items[#items + 1] = item else skipped = skipped + 1 end
         end
-        if #items > 0 then
-          local pushed, why = pushPage(entity, adapter, items, runId, totals)
+        for _, chunk in ipairs(Pure.chunk(items, Pure.SYNC_PUSH_MAX)) do
+          local pushed, why = pushPage(entity, adapter, chunk, runId, totals)
           if not pushed then error(('%s push failed: %s'):format(entity, tostring(why)), 0) end
         end
-        if #rows < size then break end
+        if (tonumber(scanned) or #rows) < size then break end
         offset = offset + size
         Wait(0)
       end

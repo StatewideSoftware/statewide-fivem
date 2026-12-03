@@ -114,7 +114,7 @@ local function handle(ev)
     return forEachMember(ev.payload, function(src) CreateThread(function() Citations.offer(src, 'push', handed) end) end)
   end
   if route.refresh then
-    if ev.type == 'unit.signed_on' or ev.type == 'unit.signed_off' then State.noteDuty(ev.payload.discordId, ev.type == 'unit.signed_on') end
+    if ev.type == 'unit.signed_on' or ev.type == 'unit.signed_off' then State.noteDuty(ev.payload, ev.type == 'unit.signed_on') end
     for _, src in ipairs(Pure.refreshTargets(ev.type, ev.payload, State.connected())) do
       if ev.type == 'character.active_changed' then
         local p = State.peek(src)

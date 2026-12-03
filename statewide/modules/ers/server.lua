@@ -366,7 +366,7 @@ local function toggleShift(src, isOnShift, serviceType)
       local p = State.get(src)
       p.discordId, p.account, p.membershipId = account.discordId, account, res.data.unit.membershipId
       State.setUnit(src, res.data.unit)
-      State.claim(account.discordId)
+      State.claim(account, res.data.unit.membershipId)
       return Notify.player(src, L('ers_duty_on', res.data.unit.callsign, res.data.unit.department.abbreviation), 'success')
     end
     if res.problem and res.problem.code == 'validation_failed' then

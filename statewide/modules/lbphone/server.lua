@@ -70,16 +70,27 @@ local function placed(call)
   return L('lbphone_place', call.location, postal)
 end
 
+local function patchCall(number, body)
+  return api('PATCH', '/calls/{number}', 'calls', { params = { number = number }, body = body, retry = false })
+end
+
+local function refused(res)
+  return res.problem ~= nil and res.problem.code == 'validation_failed'
+end
+
 local function moveCall(number, src, coords)
   local location, postal, _, street = placeAt(src, coords, true)
   local at = Pure.position(coords)
   local named = (street or postal) and Pure.clean(location, 120) or nil
   if not named and not at then return nil end
-  local params = { number = number }
-  local res = api('PATCH', '/calls/{number}', 'calls', { params = params, body = { location = named, postal = postal, x = at and at.x, y = at and at.y }, retry = false })
-  if res.problem and res.problem.code == 'validation_failed' and named and (postal or at) then
+  local x, y = at and at.x, at and at.y
+  local res = patchCall(number, { location = named, postal = postal, x = x, y = y })
+  if refused(res) and postal and at then
     postal = nil
-    res = api('PATCH', '/calls/{number}', 'calls', { params = params, body = { location = named }, retry = false })
+    res = patchCall(number, { location = street and Pure.clean(street, 120) or nil, x = x, y = y })
+  end
+  if refused(res) and named and at then
+    res = patchCall(number, { location = named })
   end
   if res.status ~= 200 then return named end
   return placed(type(res.data) == 'table' and res.data.call) or (street and postal and L('lbphone_place', street, postal)) or named
@@ -187,11 +198,23 @@ local function settle(key)
   end
 end
 
+local function vouched(read, tagged)
+  if not read then return nil end
+  return P.placeFor(read, tagged)
+end
+
+local function pedPoint(src)
+  local ped = GetPlayerPed(src)
+  if not ped or ped == 0 then return nil end
+  return P.point(GetEntityCoords(ped))
+end
+
 local function companyMessage(company, sender, msg)
   if msg.anonymous then return newCall(nil, nil, nil, company, msg) end
   local found, from = LbPhone.call('GetSourceFromNumber', sender)
   local src = found and tonumber(from) or nil
   if not src or src <= 0 then return end
+  if msg.tagged then msg.coords = vouched(pedPoint(src), msg.tagged) end
   local key = Pure.callerKey(sender)
   settle(key)
   if pending[key] then return end
@@ -210,7 +233,8 @@ local function onCompanyMessage(message)
   if not anonymous and not Pure.callerKey(sender) then return end
   local rest, tagged = P.sharedLocation(message.message)
   if not P.text(rest, TEXT_MAX) and not tagged then return end
-  local msg = { text = rest, coords = P.placeFor(P.point(message.coords), tagged), shared = tagged ~= nil, anonymous = anonymous }
+  local read = P.point(message.coords)
+  local msg = { text = rest, tagged = tagged, coords = vouched(read, tagged), shared = tagged ~= nil, anonymous = anonymous }
   CreateThread(function()
     local ok, err = pcall(companyMessage, company, sender, msg)
     if not ok then print(('^1[statewide] LB Phone text: %s^7'):format(err)) end
