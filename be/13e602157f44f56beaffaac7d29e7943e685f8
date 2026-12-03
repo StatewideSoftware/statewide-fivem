@@ -1,0 +1,77 @@
+.github/workflows/ci.yml
+  s_f3fd4aee5da59d::t_65d1de7308bc4b 57-119
+CHANGELOG.md
+  s_f3fd4aee5da59d::t_f762398751e781 5-32
+statewide/README.md
+  s_f3fd4aee5da59d::t_aefe8f65cf7153 29-31,102,128,230,254-255,288-299,731-733,781-817,823-827,890-899,926,976-978,1082-1083,1107-1109,1111-1114
+statewide/client/tablet.lua
+  s_f3fd4aee5da59d::t_5bac4cb6c803be 3,20,75-82,97-105,125-131
+statewide/fxmanifest.lua
+  s_f3fd4aee5da59d::t_06955018fd54f1 6,46-48
+statewide/lib/pure.lua
+  s_f3fd4aee5da59d::t_cefb499bdeda73 379-403,407-410,414,419-448,496-528,924,932-933,1280,1655-1665,1750-1751,1753-1754,1757,1914-1918,1921,1928-2018,3031-3038,3458-3548
+statewide/modules/ers/server.lua
+  s_f3fd4aee5da59d::t_97e2cb25fa80cc 369
+statewide/modules/lbphone/server.lua
+  s_f3fd4aee5da59d::t_4d89953bcdb02e 73-80,86-88,90-93,201-211,217,236-237
+statewide/modules/mugshot/client.lua
+  s_f3fd4aee5da59d::t_acbdfaa715c2e0 28-30
+statewide/modules/qb/player.lua
+  s_f3fd4aee5da59d::t_3d798d446bf950 1-39
+statewide/modules/qb/pure.lua
+  s_f3fd4aee5da59d::t_84d080d5c561cf 1-194
+statewide/modules/qb/server.lua
+  s_f3fd4aee5da59d::t_e96dc3b55b9749 1-317
+statewide/nui/frame.js
+  s_f3fd4aee5da59d::t_b8d004e3c1adeb 2,85-97
+statewide/nui/index.html
+  s_f3fd4aee5da59d::t_c6baeeee6ee8b0 44-53
+statewide/nui/tablet.css
+  s_f3fd4aee5da59d::t_c521594c9e1714 153-209
+statewide/nui/tablet.js
+  s_f3fd4aee5da59d::t_7235d868fc2bf7 2,15,20-25,54,61,72,122-133,158-167,215-218
+statewide/server/clockin.lua
+  s_f3fd4aee5da59d::t_66e9d374fe7258 114-115
+statewide/server/commands.lua
+  s_f3fd4aee5da59d::t_7e4ef0643cfe99 72,81,161,340-348
+statewide/server/events.lua
+  s_f3fd4aee5da59d::t_179236f79fdc17 117
+statewide/server/framework.lua
+  s_f3fd4aee5da59d::t_5b99e93190ac66 12-14,25-60,93,145,156-176,180-184,221-225,234-239,394-421
+statewide/server/http.lua
+  s_f3fd4aee5da59d::t_ddecce0cb33b3d 109-112
+statewide/server/lifecycle.lua
+  s_f3fd4aee5da59d::t_09df278fc9d5a0 1,51,54-55,62-67,71,104,113,129-146
+statewide/server/modules.lua
+  s_f3fd4aee5da59d::t_26a98e12ac7ee8 13-14
+statewide/server/registration.lua
+  s_f3fd4aee5da59d::t_cebf3ccf23ddd7 38-39,42-47,52-58
+statewide/server/state.lua
+  s_f3fd4aee5da59d::t_ee9038f3bfd465 13-17,25-28,36-37,40-42,46-48,71-98,103-104,111-114,161-166,412-413,418,453,457,491,500
+statewide/server/status.lua
+  s_f3fd4aee5da59d::t_26abe07ccf0258 5,7,27-35
+statewide/server/tablet.lua
+  s_f3fd4aee5da59d::t_af24ef1277d2a3 1-82,89-103,110-113,115-125,135-155,157-178
+statewide/shared/config.lua
+  s_f3fd4aee5da59d::t_c175ef79ed1a82 100,180-186,189
+statewide/shared/locale.lua
+  s_f3fd4aee5da59d::t_19f2747d017f8c 181-196
+statewide/sync/adapter.lua
+  s_f3fd4aee5da59d::t_1b395b26c65244 20-30,34-35,37,91-95,143,150-151,154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "be13e602157f44f56beaffaac7d29e7943e685f8",
+  "prompts": {},
+  "sessions": {
+    "s_f3fd4aee5da59d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00e653a5-4ade-46e1-8a41-64d69e691295",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "DrMxrcy <drmxrcy@gmail.com>"
+    }
+  }
+}
